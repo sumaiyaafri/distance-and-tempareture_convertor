@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.core.logger import logger
 from app.db.connection import db_client
 from app.api.endpoint.distance_converter import router as distance_router
+from app.api.endpoint.convert_tempareture import router as temperature_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -138,6 +139,7 @@ def create_app() -> FastAPI:
 
 
     app.include_router(distance_router)
+    app.include_router(temperature_router)
 
     return app
 

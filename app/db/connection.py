@@ -1,30 +1,78 @@
-import logging
-import sys
+import asyncio
+from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo.errors import ConnectionFailure, ServerSelectionTimeoutError
 from app.core.config import settings
+from app.core.logger import logger
 
-def setup_logging(level: str, app_name: str, environment: str) -> logging.Logger:
-    """
-    Configure application logging.
-    """
-    logger = logging.getLogger(app_name)
-    log_format = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-    formatter = logging.Formatter(log_format)
+class MongoDBClient:
+    def __init__(
+        self,
+        mongodb_uri,
+        db_name: str,
+        max_pool_size: int = 50,
+        min_pool_size: int = 10,
+    ):
+        self.mongodb_uri = mongodb_uri
+        self.db_name = db_name
+        self.client: AsyncIOMotorClient | None = None
+        self.database = None
+        self.max_pool_size = max_pool_size
+        self.min_pool_size = min_pool_size
 
-    if not logger.handlers:
-        console_handler = logging.StreamHandler(sys.stdout)
-        console_handler.setFormatter(formatter)
-        logger.addHandler(console_handler)
+    async def connect(self):
+        if not self.client:
+            try:
+                mongodb_uri_str = self.mongodb_uri.get_secret_value()
+                self.client = AsyncIOMotorClient(
+                    mongodb_uri_str,
+                    maxPoolSize=self.max_pool_size,
+                    minPoolSize=self.min_pool_size,
+                    serverSelectionTimeoutMS=5000,
+                    socketTimeoutMS=5000,
+                )
 
-    def get_numeric_log_level(level: str) -> int:
-        numeric_level = logging._nameToLevel.get(level.upper())
-        if numeric_level is None:
-            numeric_level = logging.INFO
-        return numeric_level
-    
-    logger.setLevel(get_numeric_log_level(level))
-    
-    logger.propagate = False
-    logger.debug(f"Application '{app_name}' logging initialized in {environment} mode")
-    return logger
+                await self.client.admin.command("ping")
+                self.database = self.client[self.db_name]
+                logger.info("MongoDB connection established.")
+            except (ConnectionFailure, ServerSelectionTimeoutError) as exc:
+                logger.error(f"Could not connect to MongoDB: {exc}")
+                raise Exception(f"Could not connect to MongoDB: {exc}") from exc
+        return self.database
 
-logger = setup_logging(settings.LOG_LEVEL, settings.APP_NAME, settings.ENVIRONMENT)
+    async def ping(self) -> bool:
+        if not self.client:
+            return False
+        try:
+            await self.client.admin.command("ping")
+        except Exception:
+            return False
+        return True
+
+    async def close(self):
+        if self.client:
+            try:
+                logger.info("Closing MongoDB connection.")
+                self.client.close()
+                self.client = None
+                self.database = None
+            except Exception as exc:
+                logger.error("Error while closing MongoDB connection: %s", exc)
+        else:
+            logger.warning("MongoDB client is not initialized, skipping close.")
+
+    def get_database(self):
+        if self.database is None:
+            raise Exception("Database not initialized. Call connect() first.")
+        return self.database
+
+db_client = MongoDBClient(
+    settings.MONGO_DB_CONNECTION_STRING,
+    settings.DATABASE_NAME,
+    max_pool_size=50,
+    min_pool_size=10,
+)
+
+
+def get_database():
+    return db_client.get_database()
+

@@ -10,6 +10,7 @@ from app.api.schemas.response import APIErrorResponse, APIResponse, ErrorDetail
 from app.core.config import settings
 from app.core.logger import logger
 from app.db.connection import db_client
+from app.api.endpoint.distance_converter import router as distance_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -135,6 +136,8 @@ def create_app() -> FastAPI:
         )
         return JSONResponse(status_code=status_code, content=payload.model_dump(exclude_none=True))
 
+
+    app.include_router(distance_router)
 
     return app
 
